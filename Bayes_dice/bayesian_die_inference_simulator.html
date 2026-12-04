@@ -1,0 +1,506 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Bayesian Die Inference — Discrete Billiard Table Analogy</title>
+    <!-- Load Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Load Inter Font -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+    <style>
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #f8fafc;
+            color: #0f172a;
+        }
+        .font-mono-code {
+            font-family: 'JetBrains Mono', monospace;
+        }
+        /* Smooth height transitions for probability bars */
+        .prob-bar {
+            transition: height 0.45s cubic-bezier(0.22, 1, 0.36, 1), background-color 0.3s ease;
+        }
+        .dice-pip {
+            width: 8px;
+            height: 8px;
+            background-color: currentColor;
+            border-radius: 9999px;
+        }
+        @keyframes diceShake {
+            0% { transform: rotate(0deg) scale(1); }
+            25% { transform: rotate(-12deg) scale(1.08); }
+            50% { transform: rotate(12deg) scale(1.08); }
+            75% { transform: rotate(-6deg) scale(1.04); }
+            100% { transform: rotate(0deg) scale(1); }
+        }
+        .animate-dice {
+            animation: diceShake 0.35s ease-in-out;
+        }
+    </style>
+</head>
+<body class="lg:h-screen lg:overflow-hidden flex flex-col bg-slate-50 text-slate-900 antialiased selection:bg-indigo-100 selection:text-indigo-900">
+
+    <!-- Compact Header -->
+    <header class="bg-white border-b border-slate-200 shrink-0">
+        <div class="max-w-6xl mx-auto px-4 py-2.5 flex flex-wrap items-center justify-between gap-2">
+            <div class="flex items-center gap-2.5">
+                <div class="w-8 h-8 rounded-lg bg-indigo-600 text-white flex items-center justify-center shadow-xs">
+                    <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M20 7l-8-4-8 4m16 0l-8 4m8-4v10l-8 4m0-10L4 7m8 4v10M4 7v10l8 4" />
+                    </svg>
+                </div>
+                <div>
+                    <h1 class="text-base font-bold text-slate-900 leading-tight">Bayes' Die Experiment</h1>
+                    <p class="text-[11px] text-slate-500">Discrete Analogy of the 1763 Billiard Table</p>
+                </div>
+            </div>
+
+            <div class="flex items-center gap-2">
+                <span id="toss-counter-badge" class="px-2.5 py-1 text-xs font-mono-code font-semibold bg-slate-100 text-slate-700 rounded-md">0 Tosses</span>
+                <button id="btn-reset" class="px-3 py-1.5 text-xs font-semibold text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-lg transition flex items-center gap-1 cursor-pointer">
+                    <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/></svg>
+                    New Target
+                </button>
+            </div>
+        </div>
+    </header>
+
+    <!-- Single-Screen Main Layout -->
+    <main class="flex-grow max-w-6xl w-full mx-auto px-4 py-3 flex flex-col gap-3 min-h-0">
+
+        <!-- Top Control Bar: Hidden Die + Roll Controls + Latest Clue -->
+        <div class="grid grid-cols-1 md:grid-cols-12 gap-3 shrink-0">
+            
+            <!-- Hidden Target Die (5 cols) -->
+            <div class="md:col-span-5 bg-white rounded-xl border border-slate-200 p-3 shadow-2xs flex items-center justify-between gap-3">
+                <div class="flex items-center gap-3">
+                    <div id="secret-die-visual" class="w-12 h-12 rounded-xl bg-slate-900 text-white flex items-center justify-center shadow-sm shrink-0 select-none">
+                        <span class="text-xl font-extrabold">?</span>
+                    </div>
+                    <div>
+                        <div class="text-[11px] font-semibold uppercase tracking-wider text-slate-400">Hidden Truth (T)</div>
+                        <div id="secret-status-text" class="text-sm font-bold text-slate-800">Hidden</div>
+                        <select id="manual-target-select" class="mt-0.5 text-[11px] bg-slate-50 border border-slate-200 rounded px-1.5 py-0.5 text-slate-600 focus:outline-none">
+                            <option value="random">Target: Random</option>
+                            <option value="1">Force T = 1</option>
+                            <option value="2">Force T = 2</option>
+                            <option value="3">Force T = 3</option>
+                            <option value="4">Force T = 4</option>
+                            <option value="5">Force T = 5</option>
+                            <option value="6">Force T = 6</option>
+                        </select>
+                    </div>
+                </div>
+                <button id="btn-reveal" class="px-3 py-2 rounded-lg text-xs font-semibold bg-amber-100 text-amber-900 hover:bg-amber-200 border border-amber-300 transition cursor-pointer shrink-0">
+                    <span id="btn-reveal-text">Reveal T</span>
+                </button>
+            </div>
+
+            <!-- Roll Controls & Clue Feedback (7 cols) -->
+            <div class="md:col-span-7 bg-white rounded-xl border border-slate-200 p-3 shadow-2xs flex flex-wrap sm:flex-nowrap items-center justify-between gap-3">
+                <div class="flex flex-wrap items-center gap-1.5">
+                    <button id="btn-roll-1" class="px-4 py-2.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 active:scale-[0.98] text-white font-semibold text-xs sm:text-sm shadow-xs transition cursor-pointer">
+                        Roll 1 Die
+                    </button>
+                    <button id="btn-roll-5" class="px-2.5 py-2.5 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-700 font-semibold text-xs transition cursor-pointer">
+                        +5
+                    </button>
+                    <button id="btn-roll-25" class="px-2.5 py-2.5 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-700 font-semibold text-xs transition cursor-pointer">
+                        +25
+                    </button>
+                    <button id="btn-demo-same" title="Simulate X = T (Zero Information)" class="px-2.5 py-2.5 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 font-semibold text-xs transition cursor-pointer">
+                        Roll "Same"
+                    </button>
+                </div>
+
+                <!-- Latest Clue Indicator -->
+                <div class="flex items-center gap-2.5 bg-slate-50 px-3 py-1.5 rounded-lg border border-slate-200 min-w-[175px]">
+                    <div id="latest-clue-icon" class="w-8 h-8 rounded-md bg-slate-200/70 text-slate-500 flex items-center justify-center font-extrabold text-base shrink-0">
+                        —
+                    </div>
+                    <div>
+                        <div class="text-[10px] uppercase font-bold tracking-wider text-slate-400">Clue (X vs T)</div>
+                        <div id="latest-clue-text" class="text-xs font-bold text-slate-700">Ready to roll</div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Concise Dynamic Takeaway Strip -->
+        <div class="bg-slate-900 text-white rounded-xl px-4 py-2 flex items-center justify-between gap-3 shrink-0 text-xs">
+            <div class="truncate">
+                <span id="insight-title" class="font-bold text-amber-300 mr-1.5">Uniform Prior:</span>
+                <span id="insight-body" class="text-slate-300">All values 1–6 start equally likely at 1/6 (16.7%).</span>
+            </div>
+            <div class="hidden sm:flex items-center gap-3 shrink-0 font-mono-code text-[11px]">
+                <span class="text-rose-300">&lt; <strong id="count-lower">0</strong></span>
+                <span class="text-amber-300">= <strong id="count-same">0</strong></span>
+                <span class="text-emerald-300">&gt; <strong id="count-higher">0</strong></span>
+            </div>
+        </div>
+
+        <!-- Core Workspace: Belief Distribution (Left) & Posterior Equation Table (Right) -->
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-3 flex-grow min-h-0">
+
+            <!-- Left (7 Cols): Discrete Belief Distribution -->
+            <div class="lg:col-span-7 bg-white rounded-xl border border-slate-200 p-4 shadow-2xs flex flex-col justify-between min-h-[260px]">
+                <div class="flex items-center justify-between mb-2">
+                    <h2 class="text-sm font-bold text-slate-900">Belief Distribution <span class="font-mono-code font-normal text-slate-500">P(T = k | Clues)</span></h2>
+                    <span class="text-xs px-2 py-0.5 rounded bg-indigo-50 text-indigo-700 font-semibold">
+                        Best Guess: <span id="map-estimate" class="font-mono-code">Tied</span>
+                    </span>
+                </div>
+
+                <!-- Bar Chart -->
+                <div class="grid grid-cols-6 gap-2 sm:gap-3 items-end flex-grow pt-5 pb-1.5 px-2 bg-slate-50/80 rounded-lg border border-slate-200/70 relative" id="posterior-chart">
+                    <!-- Populated via JS -->
+                </div>
+
+                <!-- Die Faces -->
+                <div class="grid grid-cols-6 gap-2 sm:gap-3 mt-2 px-2 shrink-0" id="die-labels-row">
+                    <!-- Populated via JS -->
+                </div>
+            </div>
+
+            <!-- Right (5 Cols): Bayes' Rule Equation & Table -->
+            <div class="lg:col-span-5 bg-white rounded-xl border border-slate-200 p-4 shadow-2xs flex flex-col justify-between">
+                <div>
+                    <!-- Explicit Bayes Equation Box -->
+                    <div class="bg-indigo-50/80 border border-indigo-100 rounded-lg px-3 py-2 mb-3 text-center">
+                        <div class="text-[10px] font-bold uppercase tracking-wider text-indigo-500 mb-0.5">Bayes' Rule Update</div>
+                        <div class="font-mono-code text-xs sm:text-sm font-semibold text-indigo-950">
+                            P(T=k | Clue) = <span class="inline-block border-b border-indigo-900 px-1">P(Clue | T=k) · P(T=k)</span><span class="block text-[11px] text-indigo-700">∑ P(Clue | T=i) · P(T=i)</span>
+                        </div>
+                    </div>
+
+                    <!-- Compact Calculation Table -->
+                    <div class="overflow-hidden rounded-lg border border-slate-200">
+                        <table class="w-full text-left border-collapse">
+                            <thead>
+                                <tr class="bg-slate-50 border-b border-slate-200 text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                                    <th class="py-1.5 px-2.5">T</th>
+                                    <th class="py-1.5 px-2 text-right">Prior</th>
+                                    <th class="py-1.5 px-2 text-right">Likelihood</th>
+                                    <th class="py-1.5 px-2.5 text-right">Posterior</th>
+                                </tr>
+                            </thead>
+                            <tbody id="bayes-table-body" class="divide-y divide-slate-100 text-xs font-mono-code">
+                                <!-- Populated via JS -->
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+
+                <!-- Compact Likelihood Legend -->
+                <div class="mt-2 pt-2 border-t border-slate-100 text-[11px] text-slate-500 flex flex-wrap justify-between gap-1 font-mono-code">
+                    <span>L(&lt;) = (T-1)/6</span>
+                    <span>L(&gt;) = (6-T)/6</span>
+                    <span class="text-amber-700 font-semibold">L(=) = 1/6 (No info)</span>
+                </div>
+            </div>
+
+        </div>
+
+    </main>
+
+    <!-- Application Logic -->
+    <script>
+        /**
+         * Compact Bayesian Die Inference Simulator
+         */
+        document.addEventListener('DOMContentLoaded', () => {
+            const state = {
+                target: 4,
+                revealed: false,
+                priors: Array(6).fill(1 / 6),
+                posteriors: Array(6).fill(1 / 6),
+                lastLikelihoods: Array(6).fill(null),
+                lastClue: null,
+                lastRollX: null,
+                counts: { LOWER: 0, SAME: 0, HIGHER: 0 },
+                totalRolls: 0
+            };
+
+            const els = {
+                secretDieVisual: document.getElementById('secret-die-visual'),
+                secretStatusText: document.getElementById('secret-status-text'),
+                manualTargetSelect: document.getElementById('manual-target-select'),
+                btnReveal: document.getElementById('btn-reveal'),
+                btnRevealText: document.getElementById('btn-reveal-text'),
+                btnReset: document.getElementById('btn-reset'),
+                btnRoll1: document.getElementById('btn-roll-1'),
+                btnRoll5: document.getElementById('btn-roll-5'),
+                btnRoll25: document.getElementById('btn-roll-25'),
+                btnDemoSame: document.getElementById('btn-demo-same'),
+                tossCounterBadge: document.getElementById('toss-counter-badge'),
+                latestClueIcon: document.getElementById('latest-clue-icon'),
+                latestClueText: document.getElementById('latest-clue-text'),
+                insightTitle: document.getElementById('insight-title'),
+                insightBody: document.getElementById('insight-body'),
+                posteriorChart: document.getElementById('posterior-chart'),
+                dieLabelsRow: document.getElementById('die-labels-row'),
+                mapEstimate: document.getElementById('map-estimate'),
+                countLower: document.getElementById('count-lower'),
+                countSame: document.getElementById('count-same'),
+                countHigher: document.getElementById('count-higher'),
+                bayesTableBody: document.getElementById('bayes-table-body')
+            };
+
+            function getDieSVG(value, sizeClass = "w-6 h-6") {
+                const pipCoords = {
+                    1: [[50, 50]],
+                    2: [[28, 28], [72, 72]],
+                    3: [[28, 28], [50, 50], [72, 72]],
+                    4: [[28, 28], [72, 28], [28, 72], [72, 72]],
+                    5: [[28, 28], [72, 28], [50, 50], [28, 72], [72, 72]],
+                    6: [[28, 25], [72, 25], [28, 50], [72, 50], [28, 75], [72, 75]]
+                };
+                const pips = (pipCoords[value] || []).map(([cx, cy]) =>
+                    `<circle cx="${cx}" cy="${cy}" r="9.5" fill="currentColor" />`
+                ).join('');
+                return `<svg viewBox="0 0 100 100" class="${sizeClass} inline-block">${pips}</svg>`;
+            }
+
+            function initExperiment(forcedTarget = null) {
+                const selection = forcedTarget || els.manualTargetSelect.value;
+                state.target = selection === 'random'
+                    ? Math.floor(Math.random() * 6) + 1
+                    : parseInt(selection, 10);
+
+                state.revealed = false;
+                state.priors = Array(6).fill(1 / 6);
+                state.posteriors = Array(6).fill(1 / 6);
+                state.lastLikelihoods = Array(6).fill(null);
+                state.lastClue = null;
+                state.lastRollX = null;
+                state.counts = { LOWER: 0, SAME: 0, HIGHER: 0 };
+                state.totalRolls = 0;
+
+                renderAll();
+            }
+
+            function performSingleRoll(forcedClue = null) {
+                let x, clue;
+                if (forcedClue === 'SAME') {
+                    x = state.target;
+                    clue = 'SAME';
+                } else {
+                    x = Math.floor(Math.random() * 6) + 1;
+                    if (x < state.target) clue = 'LOWER';
+                    else if (x > state.target) clue = 'HIGHER';
+                    else clue = 'SAME';
+                }
+
+                state.priors = [...state.posteriors];
+
+                const likelihoods = [];
+                for (let k = 1; k <= 6; k++) {
+                    if (clue === 'LOWER') likelihoods.push((k - 1) / 6);
+                    else if (clue === 'HIGHER') likelihoods.push((6 - k) / 6);
+                    else likelihoods.push(1 / 6);
+                }
+
+                const unnormalized = state.priors.map((prior, idx) => prior * likelihoods[idx]);
+                const evidenceSum = unnormalized.reduce((acc, val) => acc + val, 0);
+
+                if (evidenceSum > 0) {
+                    state.posteriors = unnormalized.map(val => val / evidenceSum);
+                }
+
+                state.lastLikelihoods = likelihoods;
+                state.lastClue = clue;
+                state.lastRollX = x;
+                state.counts[clue]++;
+                state.totalRolls++;
+            }
+
+            function handleRollBatch(count, forcedClue = null) {
+                for (let i = 0; i < count; i++) {
+                    performSingleRoll(forcedClue);
+                }
+                els.latestClueIcon.classList.remove('animate-dice');
+                void els.latestClueIcon.offsetWidth;
+                els.latestClueIcon.classList.add('animate-dice');
+                renderAll();
+            }
+
+            function renderSecretDie() {
+                if (state.revealed) {
+                    els.secretDieVisual.className = "w-12 h-12 rounded-xl bg-amber-500 text-slate-950 flex items-center justify-center shadow-sm shrink-0 select-none ring-2 ring-amber-300";
+                    els.secretDieVisual.innerHTML = getDieSVG(state.target, "w-8 h-8");
+                    els.secretStatusText.textContent = `Truth: ${state.target}`;
+                    els.secretStatusText.className = "text-sm font-bold text-amber-700";
+                    els.btnRevealText.textContent = "Hide T";
+                } else {
+                    els.secretDieVisual.className = "w-12 h-12 rounded-xl bg-slate-900 text-white flex items-center justify-center shadow-sm shrink-0 select-none";
+                    els.secretDieVisual.innerHTML = `<span class="text-xl font-extrabold">?</span>`;
+                    els.secretStatusText.textContent = "Hidden";
+                    els.secretStatusText.className = "text-sm font-bold text-slate-800";
+                    els.btnRevealText.textContent = "Reveal T";
+                }
+            }
+
+            function renderLatestClue() {
+                els.tossCounterBadge.textContent = `${state.totalRolls} ${state.totalRolls === 1 ? 'Toss' : 'Tosses'}`;
+
+                if (!state.lastClue) {
+                    els.latestClueIcon.className = "w-8 h-8 rounded-md bg-slate-200/70 text-slate-500 flex items-center justify-center font-extrabold text-base shrink-0";
+                    els.latestClueIcon.textContent = "—";
+                    els.latestClueText.textContent = "Ready to roll";
+                    els.latestClueText.className = "text-xs font-bold text-slate-700";
+                    return;
+                }
+
+                const revealSuffix = state.revealed ? ` (X=${state.lastRollX})` : '';
+
+                if (state.lastClue === 'LOWER') {
+                    els.latestClueIcon.className = "w-8 h-8 rounded-md bg-rose-100 text-rose-700 flex items-center justify-center font-extrabold text-base shrink-0";
+                    els.latestClueIcon.textContent = "<";
+                    els.latestClueText.textContent = `Lower than T${revealSuffix}`;
+                    els.latestClueText.className = "text-xs font-bold text-rose-700";
+                } else if (state.lastClue === 'HIGHER') {
+                    els.latestClueIcon.className = "w-8 h-8 rounded-md bg-emerald-100 text-emerald-700 flex items-center justify-center font-extrabold text-base shrink-0";
+                    els.latestClueIcon.textContent = ">";
+                    els.latestClueText.textContent = `Higher than T${revealSuffix}`;
+                    els.latestClueText.className = "text-xs font-bold text-emerald-700";
+                } else {
+                    els.latestClueIcon.className = "w-8 h-8 rounded-md bg-amber-100 text-amber-800 flex items-center justify-center font-extrabold text-base shrink-0";
+                    els.latestClueIcon.textContent = "=";
+                    els.latestClueText.textContent = `Same as T${revealSuffix}`;
+                    els.latestClueText.className = "text-xs font-bold text-amber-800";
+                }
+            }
+
+            function renderInsightBanner() {
+                if (!state.lastClue) {
+                    els.insightTitle.textContent = "Uniform Prior:";
+                    els.insightBody.textContent = "All values 1–6 start equally likely at 1/6 (16.7%).";
+                } else if (state.lastClue === 'SAME') {
+                    els.insightTitle.textContent = "Zero Information (X = T):";
+                    els.insightBody.textContent = "Every hypothesis has an equal 1/6 likelihood of matching—Posterior equals Prior!";
+                } else if (state.lastClue === 'LOWER') {
+                    els.insightTitle.textContent = "Clue: Lower (X < T):";
+                    els.insightBody.textContent = "T = 1 drops to 0% (nothing is lower than 1). Higher numbers gain belief.";
+                } else {
+                    els.insightTitle.textContent = "Clue: Higher (X > T):";
+                    els.insightBody.textContent = "T = 6 drops to 0% (nothing is higher than 6). Lower numbers gain belief.";
+                }
+            }
+
+            function renderChart() {
+                const maxProb = Math.max(...state.posteriors);
+                const mapIndices = [];
+                state.posteriors.forEach((p, idx) => {
+                    if (Math.abs(p - maxProb) < 1e-6) mapIndices.push(idx + 1);
+                });
+
+                els.mapEstimate.textContent = mapIndices.length === 6
+                    ? "All Tied"
+                    : `T = ${mapIndices.join(', ')} (${(maxProb * 100).toFixed(0)}%)`;
+
+                let barsHTML = `
+                    <div class="absolute inset-x-3 top-5 border-b border-dashed border-slate-200 pointer-events-none flex justify-end"><span class="text-[9px] text-slate-400 -mt-3.5">100%</span></div>
+                    <div class="absolute inset-x-3 top-1/2 border-b border-dashed border-slate-200 pointer-events-none flex justify-end"><span class="text-[9px] text-slate-400 -mt-3.5">50%</span></div>
+                `;
+                let labelsHTML = '';
+
+                state.posteriors.forEach((prob, idx) => {
+                    const face = idx + 1;
+                    const pct = prob * 100;
+                    const isMap = mapIndices.includes(face) && mapIndices.length < 6;
+                    const isTrueTarget = state.revealed && state.target === face;
+
+                    let barColor = 'bg-indigo-500';
+                    if (prob < 1e-6) barColor = 'bg-slate-300';
+                    else if (isTrueTarget) barColor = 'bg-amber-500';
+                    else if (isMap) barColor = 'bg-indigo-600';
+
+                    barsHTML += `
+                        <div class="flex flex-col items-center justify-end h-full z-10">
+                            <span class="text-[11px] font-bold font-mono-code mb-1 ${prob < 1e-6 ? 'text-slate-400' : 'text-slate-800'}">
+                                ${pct < 0.1 && pct > 0 ? '<0.1%' : pct.toFixed(1) + '%'}
+                            </span>
+                            <div class="w-full max-w-[42px] bg-slate-200/70 rounded-t-md h-36 sm:h-44 flex items-end overflow-hidden p-0.5">
+                                <div class="prob-bar w-full rounded-t-sm ${barColor}" style="height: ${Math.max(pct, prob > 0 ? 2 : 0)}%"></div>
+                            </div>
+                        </div>
+                    `;
+
+                    labelsHTML += `
+                        <div class="flex flex-col items-center">
+                            <div class="w-8 h-8 rounded-lg border ${isTrueTarget ? 'bg-amber-100 border-amber-400 text-amber-900' : isMap ? 'bg-indigo-50 border-indigo-300 text-indigo-700' : 'bg-white border-slate-200 text-slate-700'} flex items-center justify-center">
+                                ${getDieSVG(face, "w-5 h-5")}
+                            </div>
+                            <span class="text-[10px] font-semibold mt-0.5 ${isTrueTarget ? 'text-amber-700' : 'text-slate-500'}">
+                                ${isTrueTarget ? 'TRUE' : 'T=' + face}
+                            </span>
+                        </div>
+                    `;
+                });
+
+                els.posteriorChart.innerHTML = barsHTML;
+                els.dieLabelsRow.innerHTML = labelsHTML;
+                els.countLower.textContent = state.counts.LOWER;
+                els.countSame.textContent = state.counts.SAME;
+                els.countHigher.textContent = state.counts.HIGHER;
+            }
+
+            function renderBayesTable() {
+                let rowsHTML = '';
+                for (let i = 0; i < 6; i++) {
+                    const face = i + 1;
+                    const priorPct = (state.priors[i] * 100).toFixed(1) + '%';
+                    const postPct = (state.posteriors[i] * 100).toFixed(1) + '%';
+                    const lik = state.lastLikelihoods[i];
+
+                    let likDisplay = '—';
+                    let likColor = 'text-slate-400';
+
+                    if (lik !== null) {
+                        const numerator = Math.round(lik * 6);
+                        likDisplay = `${numerator}/6`;
+                        if (numerator === 0) likColor = 'text-rose-600 font-bold';
+                        else if (state.lastClue === 'SAME') likColor = 'text-amber-700 font-semibold';
+                        else likColor = 'text-indigo-700 font-semibold';
+                    }
+
+                    const isEliminated = state.posteriors[i] < 1e-6;
+                    rowsHTML += `
+                        <tr class="${isEliminated ? 'bg-slate-50/70 opacity-50' : ''}">
+                            <td class="py-1.5 px-2.5 font-bold text-slate-800">${face}</td>
+                            <td class="py-1.5 px-2 text-right text-slate-500">${priorPct}</td>
+                            <td class="py-1.5 px-2 text-right ${likColor}">${likDisplay}</td>
+                            <td class="py-1.5 px-2.5 text-right font-bold ${isEliminated ? 'text-slate-400' : 'text-slate-900'}">${postPct}</td>
+                        </tr>
+                    `;
+                }
+                els.bayesTableBody.innerHTML = rowsHTML;
+            }
+
+            function renderAll() {
+                renderSecretDie();
+                renderLatestClue();
+                renderInsightBanner();
+                renderChart();
+                renderBayesTable();
+            }
+
+            els.btnRoll1.addEventListener('click', () => handleRollBatch(1));
+            els.btnRoll5.addEventListener('click', () => handleRollBatch(5));
+            els.btnRoll25.addEventListener('click', () => handleRollBatch(25));
+            els.btnDemoSame.addEventListener('click', () => handleRollBatch(1, 'SAME'));
+
+            els.btnReveal.addEventListener('click', () => {
+                state.revealed = !state.revealed;
+                renderAll();
+            });
+
+            els.btnReset.addEventListener('click', () => initExperiment());
+            els.manualTargetSelect.addEventListener('change', (e) => initExperiment(e.target.value));
+
+            initExperiment('random');
+        });
+    </script>
+</body>
+</html>
